@@ -9,3 +9,5 @@ Sổ tay địa điểm cá nhân của Nguyễn Tuấn Linh.
 - Build: bash scripts/build.sh; kiểm tra: node scripts/validate-artifact.mjs.
 - API cần header nhận diện người dùng từ Sites; không công khai dữ liệu riêng.
 - Dữ liệu riêng không nằm trong Git. Luôn xuất JSON trước khi chuyển sang tài khoản hoặc hosting khác.
+
+Bản độc lập index.html có thể mở trực tiếp bằng trình duyệt. Bản này lưu trên thiết bị, cần xuất JSON để sao lưu. Chạy node scripts/standalone.mjs để tạo lại sau khi sửa giao diện.
