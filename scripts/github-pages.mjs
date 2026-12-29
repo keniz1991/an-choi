@@ -3,7 +3,7 @@ import fs from 'node:fs';
 // or family access key is included in public GitHub Pages files.
 const origin='https://an-choi-linh.shadyskunk2.chatgpt.site';
 const source=fs.readFileSync('worker/page.html','utf8');
-const html=source.replace('href="/manifest.webmanifest?v=3"','href="./manifest.webmanifest?v=3"')
+const html=source.replace('href="/manifest.webmanifest?v=4"','href="./manifest.webmanifest?v=4"')
  .replaceAll('="/icons/','="./icons/')
  .replace('fetch(path,{...options,headers:h,cache:',"fetch("+JSON.stringify(origin)+"+path,{...options,headers:h,credentials:'omit',cache:")
  .replace('Hãy mở đường dẫn Ăn Chơi dùng chung được gửi riêng.', 'Hãy mở đường dẫn Ăn Chơi dùng chung được gửi riêng.');
