@@ -15,7 +15,7 @@ export default {
  async fetch(request,env) {
   const u=new URL(request.url);
   if(u.pathname==='/')return new Response(page,{headers:{'content-type':'text/html;charset=UTF-8','cache-control':'no-cache'}});
-  if(u.pathname==='/manifest.webmanifest')return json({name:'Ăn Chơi',short_name:'Ăn Chơi',start_url:'/',display:'standalone',theme_color:'#f6f4ef',background_color:'#f6f4ef',icons:[]});
+  if(u.pathname==='/manifest.webmanifest')return json({name:'Ăn Chơi',short_name:'Ăn Chơi',start_url:'/',display:'standalone',theme_color:'#f3f7ff',background_color:'#f3f7ff',icons:[]});
   if(!u.pathname.startsWith('/api/'))return new Response('Không tìm thấy',{status:404});
   const user=request.headers.get('oai-authenticated-user-id');
   if(!user)return json({error:'Vui lòng đăng nhập ChatGPT để lưu dữ liệu.'},401);
