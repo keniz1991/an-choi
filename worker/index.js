@@ -100,16 +100,10 @@ async function stagedOrder(env,user,row){
  }
  return row;
 }
-// The existing owner's collection is the single shared family record.
-// No account is needed on the family link; the random link key is checked server-side.
+// The existing owner's collection is the single shared online record.
+ // The owner requested the public link work directly, without a separate access link.
 function sharedCollection(request,env){
- const identity=request.headers.get('oai-authenticated-user-id');
- if(!env.FAMILY_COLLECTION_ID||!env.FAMILY_ACCESS_KEY)return identity||null;
- if(identity&&identity===env.FAMILY_COLLECTION_ID)return env.FAMILY_COLLECTION_ID;
- const key=request.headers.get('x-anchoi-key')||'',expected=env.FAMILY_ACCESS_KEY;
- if(key.length!==expected.length)return null;
- let diff=0;for(let i=0;i<key.length;i++)diff|=key.charCodeAt(i)^expected.charCodeAt(i);
- return diff===0?env.FAMILY_COLLECTION_ID:null;
+ return env.FAMILY_COLLECTION_ID||request.headers.get('oai-authenticated-user-id')||null;
 }
 const app = {
  async fetch(request,env) {
@@ -123,7 +117,7 @@ const app = {
   }
   if(!u.pathname.startsWith('/api/'))return new Response('Không tìm thấy',{status:404});
   const user=sharedCollection(request,env);
-  if(!user)return json({error:'Hãy mở đường dẫn Ăn Chơi dùng chung được gửi riêng. Không cần đăng nhập.'},401);
+  if(!user)return json({error:'Kho dữ liệu trực tuyến chưa được cấu hình. Hãy thử lại sau.'},401);
   if(!env.DB)return json({error:'Cơ sở dữ liệu chưa sẵn sàng.'},503);
   try{
    if(u.pathname==='/api/data'&&request.method==='GET'){
@@ -141,7 +135,20 @@ const app = {
     if(serialized.length>1700000)return json({error:'Dữ liệu quá lớn. Hãy bỏ bớt ghi chú hoặc URL dài.'},413);
     let rev=Number(body.revision);
     if(!Number.isInteger(rev)||rev<0)return json({error:'Phiên bản không hợp lệ.'},400);
-    let result=env.FAMILY_COLLECTION_ID?await env.DB.prepare('UPDATE collections SET revision=revision+1,data=? WHERE user_id=? AND revision=?').bind(serialized,user,rev).run():await env.DB.prepare('INSERT INTO collections(user_id,revision,data) VALUES(?,1,?) ON CONFLICT(user_id) DO UPDATE SET revision=revision+1,data=excluded.data WHERE collections.revision=?').bind(user,serialized,rev).run();
+    const prior=await selectCollection(env.DB,user);
+    if(env.FAMILY_COLLECTION_ID&&!prior)return json({error:'Kho dữ liệu chung chưa sẵn sàng. Vui lòng thử lại sau.'},503);
+    if(prior&&prior.revision!==rev||!prior&&rev!==0)return json({error:'Dữ liệu đã thay đổi trên thiết bị khác. Hãy tải lại trước khi lưu.'},409);
+    if(prior){
+     const remaining=new Set(data.places.map(p=>p.id)),removed=JSON.parse(prior.data).places.filter(p=>!remaining.has(p.id)).length;
+     // The UI deletes one place at a time. Block bulk destructive replacement.
+     if(removed>10)return json({error:'Không thể xóa hàng loạt địa điểm trong một lần lưu.'},400);
+    }
+    const backup=env.DB.prepare('INSERT OR IGNORE INTO collection_backups(user_id,revision,data) SELECT user_id,revision,data FROM collections WHERE user_id=? AND revision=?').bind(user,rev);
+    const update=env.FAMILY_COLLECTION_ID?env.DB.prepare('UPDATE collections SET revision=revision+1,data=? WHERE user_id=? AND revision=?').bind(serialized,user,rev):env.DB.prepare('INSERT INTO collections(user_id,revision,data) VALUES(?,1,?) ON CONFLICT(user_id) DO UPDATE SET revision=revision+1,data=excluded.data WHERE collections.revision=?').bind(user,serialized,rev);
+    // Atomically keep the previous revision before updating, plus retain the
+    // oldest snapshot and up to 50 most recent snapshots for recovery.
+    const prune=env.DB.prepare('DELETE FROM collection_backups WHERE user_id=? AND revision NOT IN (SELECT revision FROM collection_backups WHERE user_id=? ORDER BY revision DESC LIMIT 50) AND revision != (SELECT MIN(revision) FROM collection_backups WHERE user_id=?)').bind(user,user,user);
+    const [,result]=await env.DB.batch([backup,update,prune]);
     if(!result.meta.changes)return json({error:'Dữ liệu đã thay đổi trên thiết bị khác. Hãy tải lại trước khi lưu.'},409);
     return json({revision:rev+1,...data});
    }
@@ -166,7 +173,7 @@ const app = {
 };
 
 // GitHub Pages serves only the UI. The existing Worker still owns the shared
-// data; browser cross-origin calls must carry a valid family link key.
+// data; the public frontend loads the existing shared collection directly.
 const pagesOrigin='https://keniz1991.github.io';
 const corsHeaders={'access-control-allow-origin':pagesOrigin,'access-control-allow-methods':'GET, PUT, POST, OPTIONS','access-control-allow-headers':'content-type, x-anchoi-key','access-control-max-age':'86400','vary':'Origin'};
 export default {
