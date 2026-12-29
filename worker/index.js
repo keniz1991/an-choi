@@ -16,7 +16,7 @@ function sanitize(data){
 }
 // A staged Takeout import is private runtime data, never included in source.
 // Apply exactly once to the signed-in owner, preserving any existing collection.
-const selectCollection=(db,user)=>db.prepare('SELECT revision,data,takeout_batch,geo_batch FROM collections WHERE user_id=?').bind(user).first();
+const selectCollection=(db,user)=>db.prepare('SELECT revision,data,takeout_batch,geo_batch,order_batch FROM collections WHERE user_id=?').bind(user).first();
 function placeKey(p){
  const m=(p.link||'').match(/!1s(0x[0-9a-f]+:0x[0-9a-f]+)/i);
  return m ? m[1].toLowerCase() : (p.link||'');
@@ -83,6 +83,23 @@ async function stagedGeo(request,env,user,row){
  }
  return row;
 }
+// One-shot, owner-directed correction of an imported item's relative order.
+// Runtime input is private; no saved place or identifier is committed to Git.
+async function stagedOrder(env,user,row){
+ const batch=env.ORDER_CORRECTION_BATCH,link=env.ORDER_CORRECTION_LINK,time=Number(env.ORDER_CORRECTION_TIME);
+ if(!row||!batch||!link||!Number.isFinite(time)||row.order_batch===batch||user!==env.FAMILY_COLLECTION_ID)return row;
+ const target=placeKey({link});
+ for(let attempt=0;attempt<4;attempt++){
+  if(row.order_batch===batch)return row;
+  const data=JSON.parse(row.data);
+  const p=data.places.find(x=>placeKey(x)===target);
+  if(p&&Number(p.created)<time)p.created=time;
+  const result=await env.DB.prepare('UPDATE collections SET revision=revision+1,data=?,order_batch=? WHERE user_id=? AND revision=?').bind(JSON.stringify(data),batch,user,row.revision).run();
+  row=await selectCollection(env.DB,user);
+  if(result.meta.changes||row?.order_batch===batch)return row;
+ }
+ return row;
+}
 // The existing owner's collection is the single shared family record.
 // No account is needed on the family link; the random link key is checked server-side.
 function sharedCollection(request,env){
@@ -108,6 +125,7 @@ const app = {
     let row=await selectCollection(env.DB,user);
     row=await stagedTakeout(request,env,user,row);
     row=await stagedGeo(request,env,user,row);
+    row=await stagedOrder(env,user,row);
     if(env.FAMILY_COLLECTION_ID&&!row)return json({error:'Kho dữ liệu chung chưa sẵn sàng. Vui lòng thử lại sau.'},503);
     if(u.searchParams.has('revision')&&row&&Number(u.searchParams.get('revision'))===row.revision)return json({revision:row.revision,unchanged:true});
     return json(row?{revision:row.revision,...sanitize(JSON.parse(row.data))}:{revision:0,...blank});
