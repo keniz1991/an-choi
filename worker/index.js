@@ -4,8 +4,10 @@ const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers});
 const blank={places:[],folders:[]};
 const str=(v,max=500)=>typeof v==='string'?v.trim().slice(0,max):'';
 const coord=(v,min,max)=>v!==null&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max?Number(v):null;
-const visitOf=p=>['none','want','visited'].includes(p.visitStatus)?p.visitStatus:p.visited?'visited':(p.folders||[]).some(f=>/muon den|want to go/i.test(geoNorm(f)))?'want':'none';
-const clean=p=>fillGeo({id:str(p.id,120)||crypto.randomUUID(),name:str(p.name,300),category:str(p.category,40)||'Khác',type:str(p.type,180),address:str(p.address,500),city:str(p.city,180),country:str(p.country,120),folders:Array.isArray(p.folders)?[...new Set(p.folders.map(x=>str(x,160)).filter(Boolean))].slice(0,60):[],lat:coord(p.lat,-90,90),lng:coord(p.lng,-180,180),link:str(p.link,2000),notes:str(p.notes,2000),tags:str(p.tags,300),photo:str(p.photo,1500),rating:Math.min(5,Math.max(0,Number(p.rating)||0)),favorite:!!p.favorite,visitStatus:visitOf(p),visited:visitOf(p)==='visited',created:Number(p.created)||Date.now()});
+const wantsVisit=p=>typeof p.wantToVisit==='boolean'?p.wantToVisit:['none','want','visited'].includes(p.visitStatus)?p.visitStatus==='want':(p.folders||[]).some(f=>/muon den|want to go/i.test(geoNorm(f)));
+const hasVisited=p=>typeof p.visited==='boolean'?p.visited:p.visitStatus==='visited';
+const visitOf=p=>hasVisited(p)?'visited':wantsVisit(p)?'want':'none';
+const clean=p=>fillGeo({id:str(p.id,120)||crypto.randomUUID(),name:str(p.name,300),category:str(p.category,40)||'Khác',type:str(p.type,180),address:str(p.address,500),city:str(p.city,180),country:str(p.country,120),folders:Array.isArray(p.folders)?[...new Set(p.folders.map(x=>str(x,160)).filter(Boolean))].slice(0,60):[],lat:coord(p.lat,-90,90),lng:coord(p.lng,-180,180),link:str(p.link,2000),notes:str(p.notes,2000),tags:str(p.tags,300),photo:str(p.photo,1500),rating:Math.min(5,Math.max(0,Number(p.rating)||0)),favorite:!!p.favorite,visitStatus:visitOf(p),wantToVisit:wantsVisit(p),visited:hasVisited(p),created:Number(p.created)||Date.now()});
 function sanitize(data){
  if(!data||!Array.isArray(data.places)||!Array.isArray(data.folders)||data.places.length>3500||data.folders.length>500)throw Error('Dữ liệu không hợp lệ hoặc quá lớn.');
  const places=data.places.map(clean).filter(p=>p.name);
@@ -28,7 +30,7 @@ function mergeTakeout(current,incoming){
   if(!old){places.push(p);ids.set(p.id,p);if(k)keys.set(k,p);continue;}
   old.folders=[...new Set([...old.folders,...p.folders])];
   old.favorite=old.favorite||p.favorite;
-  if(visitOf(old)==='none'&&visitOf(p)!=='none'){old.visitStatus=visitOf(p);old.visited=old.visitStatus==='visited';}
+  old.wantToVisit=wantsVisit(old)||wantsVisit(p);old.visited=hasVisited(old)||hasVisited(p);old.visitStatus=visitOf(old);
   for(const field of ['address','city','country','link','type','photo','tags'])if(!old[field]&&p[field])old[field]=p[field];
   if(p.notes&&old.notes!==p.notes&&!old.notes?.split('\n').includes(p.notes))old.notes=[old.notes,p.notes].filter(Boolean).join('\n');
   if((old.lat===null||old.lng===null)&&p.lat!==null&&p.lng!==null){old.lat=p.lat;old.lng=p.lng;}
