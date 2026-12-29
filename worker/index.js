@@ -11,6 +11,55 @@ function sanitize(data){
  const folders=[...new Set(data.folders.map(x=>str(x,160)).filter(Boolean).concat(places.flatMap(p=>p.folders)))];
  return {places,folders};
 }
+// A staged Takeout import is private runtime data, never included in source.
+// Apply exactly once to the signed-in owner, preserving any existing collection.
+const selectCollection=(db,user)=>db.prepare('SELECT revision,data,takeout_batch FROM collections WHERE user_id=?').bind(user).first();
+function placeKey(p){
+ const m=(p.link||'').match(/!1s(0x[0-9a-f]+:0x[0-9a-f]+)/i);
+ return m ? m[1].toLowerCase() : (p.link||'');
+}
+function mergeTakeout(current,incoming){
+ const places=current.places.map(p=>({...p,folders:[...p.folders]}));
+ const keys=new Map(),ids=new Map();
+ for(const p of places){const k=placeKey(p);if(k)keys.set(k,p);ids.set(p.id,p);}
+ for(const p of incoming.places){
+  const k=placeKey(p),old=ids.get(p.id)||(k?keys.get(k):null);
+  if(!old){places.push(p);ids.set(p.id,p);if(k)keys.set(k,p);continue;}
+  old.folders=[...new Set([...old.folders,...p.folders])];
+  old.favorite=old.favorite||p.favorite;
+  for(const field of ['address','city','country','link','type','photo','tags'])if(!old[field]&&p[field])old[field]=p[field];
+  if(p.notes&&old.notes!==p.notes&&!old.notes?.split('\n').includes(p.notes))old.notes=[old.notes,p.notes].filter(Boolean).join('\n');
+  if((old.lat===null||old.lng===null)&&p.lat!==null&&p.lng!==null){old.lat=p.lat;old.lng=p.lng;}
+ }
+ return sanitize({places,folders:[...new Set([...current.folders,...incoming.folders])]});
+}
+async function stagedTakeout(request,env,user,row){
+ const batch=env.TAKEOUT_IMPORT_BATCH;
+ const owner=(env.TAKEOUT_IMPORT_OWNER||'').trim().toLowerCase();
+ const email=(request.headers.get('oai-authenticated-user-email')||'').trim().toLowerCase();
+ if(!batch||!owner||email!==owner||row?.takeout_batch===batch)return row;
+ const parts=Number(env.TAKEOUT_IMPORT_PARTS);
+ if(!Number.isInteger(parts)||parts<1||parts>64)throw Error('Gói nhập chưa sẵn sàng.');
+ const encoded=Array.from({length:parts},(_,i)=>env['TAKEOUT_IMPORT_'+(i+1)]||'').join('');
+ const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+ const decompressed=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+ const source=sanitize(JSON.parse(await new Response(decompressed).text()));
+ for(let attempt=0;attempt<4;attempt++){
+  if(row?.takeout_batch===batch)return row;
+  const data=mergeTakeout(row?sanitize(JSON.parse(row.data)):blank,source);
+  const serialized=JSON.stringify(data);
+  if(serialized.length>1700000)throw Error('Dữ liệu nhập quá lớn.');
+  let result;
+  if(row){
+   result=await env.DB.prepare('UPDATE collections SET revision=revision+1,data=?,takeout_batch=? WHERE user_id=? AND revision=?').bind(serialized,batch,user,row.revision).run();
+  }else{
+   result=await env.DB.prepare('INSERT INTO collections(user_id,revision,data,takeout_batch) VALUES(?,1,?,?) ON CONFLICT(user_id) DO NOTHING').bind(user,serialized,batch).run();
+  }
+  row=await selectCollection(env.DB,user);
+  if(result.meta.changes||row?.takeout_batch===batch)return row;
+ }
+ throw Error('Dữ liệu đang được cập nhật. Hãy tải lại ứng dụng.');
+}
 export default {
  async fetch(request,env) {
   const u=new URL(request.url);
@@ -22,7 +71,8 @@ export default {
   if(!env.DB)return json({error:'Cơ sở dữ liệu chưa sẵn sàng.'},503);
   try{
    if(u.pathname==='/api/data'&&request.method==='GET'){
-    let row=await env.DB.prepare('SELECT revision,data FROM collections WHERE user_id=?').bind(user).first();
+    let row=await selectCollection(env.DB,user);
+    row=await stagedTakeout(request,env,user,row);
     return json(row?{revision:row.revision,...JSON.parse(row.data)}:{revision:0,...blank});
    }
    if(u.pathname==='/api/data'&&request.method==='PUT'){
