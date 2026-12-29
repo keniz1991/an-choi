@@ -1,5 +1,5 @@
 import {page} from './page.js';
-const headers={'content-type':'application/json; charset=utf-8','cache-control':'no-store'};
+const headers={'content-type':'application/json; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow, noarchive'};
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers});
 const blank={places:[],folders:[]};
 const str=(v,max=500)=>typeof v==='string'?v.trim().slice(0,max):'';
@@ -83,20 +83,33 @@ async function stagedGeo(request,env,user,row){
  }
  return row;
 }
+// The existing owner's collection is the single shared family record.
+// No account is needed on the family link; the random link key is checked server-side.
+function sharedCollection(request,env){
+ const identity=request.headers.get('oai-authenticated-user-id');
+ if(!env.FAMILY_COLLECTION_ID||!env.FAMILY_ACCESS_KEY)return identity||null;
+ if(identity&&identity===env.FAMILY_COLLECTION_ID)return env.FAMILY_COLLECTION_ID;
+ const key=request.headers.get('x-anchoi-key')||'',expected=env.FAMILY_ACCESS_KEY;
+ if(key.length!==expected.length)return null;
+ let diff=0;for(let i=0;i<key.length;i++)diff|=key.charCodeAt(i)^expected.charCodeAt(i);
+ return diff===0?env.FAMILY_COLLECTION_ID:null;
+}
 export default {
  async fetch(request,env) {
   const u=new URL(request.url);
-  if(u.pathname==='/')return new Response(page,{headers:{'content-type':'text/html;charset=UTF-8','cache-control':'no-cache'}});
+  if(u.pathname==='/')return new Response(page,{headers:{'content-type':'text/html;charset=UTF-8','cache-control':'no-store','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow, noarchive'}});
   if(u.pathname==='/manifest.webmanifest')return json({name:'Ăn Chơi',short_name:'Ăn Chơi',start_url:'/',display:'standalone',theme_color:'#FFFAF9',background_color:'#FFFAF9',icons:[]});
   if(!u.pathname.startsWith('/api/'))return new Response('Không tìm thấy',{status:404});
-  const user=request.headers.get('oai-authenticated-user-id');
-  if(!user)return json({error:'Vui lòng đăng nhập ChatGPT để lưu dữ liệu.'},401);
+  const user=sharedCollection(request,env);
+  if(!user)return json({error:'Hãy mở đường dẫn Ăn Chơi dùng chung được gửi riêng. Không cần đăng nhập.'},401);
   if(!env.DB)return json({error:'Cơ sở dữ liệu chưa sẵn sàng.'},503);
   try{
    if(u.pathname==='/api/data'&&request.method==='GET'){
     let row=await selectCollection(env.DB,user);
     row=await stagedTakeout(request,env,user,row);
     row=await stagedGeo(request,env,user,row);
+    if(env.FAMILY_COLLECTION_ID&&!row)return json({error:'Kho dữ liệu chung chưa sẵn sàng. Vui lòng thử lại sau.'},503);
+    if(u.searchParams.has('revision')&&row&&Number(u.searchParams.get('revision'))===row.revision)return json({revision:row.revision,unchanged:true});
     return json(row?{revision:row.revision,...sanitize(JSON.parse(row.data))}:{revision:0,...blank});
    }
    if(u.pathname==='/api/data'&&request.method==='PUT'){
@@ -105,7 +118,7 @@ export default {
     if(serialized.length>1700000)return json({error:'Dữ liệu quá lớn. Hãy bỏ bớt ghi chú hoặc URL dài.'},413);
     let rev=Number(body.revision);
     if(!Number.isInteger(rev)||rev<0)return json({error:'Phiên bản không hợp lệ.'},400);
-    let result=await env.DB.prepare('INSERT INTO collections(user_id,revision,data) VALUES(?,1,?) ON CONFLICT(user_id) DO UPDATE SET revision=revision+1,data=excluded.data WHERE collections.revision=?').bind(user,serialized,rev).run();
+    let result=env.FAMILY_COLLECTION_ID?await env.DB.prepare('UPDATE collections SET revision=revision+1,data=? WHERE user_id=? AND revision=?').bind(serialized,user,rev).run():await env.DB.prepare('INSERT INTO collections(user_id,revision,data) VALUES(?,1,?) ON CONFLICT(user_id) DO UPDATE SET revision=revision+1,data=excluded.data WHERE collections.revision=?').bind(user,serialized,rev).run();
     if(!result.meta.changes)return json({error:'Dữ liệu đã thay đổi trên thiết bị khác. Hãy tải lại trước khi lưu.'},409);
     return json({revision:rev+1,...data});
    }
