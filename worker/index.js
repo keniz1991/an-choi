@@ -115,7 +115,7 @@ const app = {
  async fetch(request,env) {
   const u=new URL(request.url);
   if(u.pathname==='/')return new Response(page,{headers:{'content-type':'text/html;charset=UTF-8','cache-control':'no-store','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow, noarchive'}});
-  if(u.pathname==='/manifest.webmanifest')return new Response(JSON.stringify({name:'Ăn Chơi',short_name:'Ăn Chơi',start_url:'/',scope:'/',display:'standalone',theme_color:'#FFFAF9',background_color:'#FFFAF9',icons:[{src:'/icons/icon-192.png',sizes:'192x192',type:'image/png',purpose:'any'},{src:'/icons/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any'}]}),{headers:{'content-type':'application/manifest+json;charset=UTF-8','cache-control':'no-cache'}});
+  if(u.pathname==='/manifest.webmanifest')return new Response(JSON.stringify({name:'Ăn Chơi',short_name:'Ăn Chơi',start_url:'/',scope:'/',display:'standalone',theme_color:'#FFFAF9',background_color:'#FFFAF9',icons:[{src:'/icons/map-pin-192.png',sizes:'192x192',type:'image/png',purpose:'any'},{src:'/icons/map-pin-512.png',sizes:'512x512',type:'image/png',purpose:'any'}]}),{headers:{'content-type':'application/manifest+json;charset=UTF-8','cache-control':'no-cache'}});
   if(u.pathname.startsWith('/icons/')){
    const name=u.pathname.slice('/icons/'.length);
    if(Object.hasOwn(iconAssets,name))return new Response(Uint8Array.from(atob(iconAssets[name]),c=>c.charCodeAt(0)),{headers:{'content-type':'image/png','cache-control':'public,max-age=86400','x-content-type-options':'nosniff'}});
