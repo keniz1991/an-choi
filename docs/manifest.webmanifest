@@ -1,0 +1,10 @@
+{
+  "name": "Ăn Chơi",
+  "short_name": "Ăn Chơi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#FFFAF9",
+  "background_color": "#FFFAF9",
+  "icons": []
+}

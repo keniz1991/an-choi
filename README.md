@@ -11,3 +11,5 @@ Sổ tay địa điểm cá nhân của Nguyễn Tuấn Linh.
 - Dữ liệu riêng không nằm trong Git. Luôn xuất JSON trước khi chuyển sang tài khoản hoặc hosting khác.
 
 Bản độc lập index.html có thể mở trực tiếp bằng trình duyệt. Bản này lưu trên thiết bị, cần xuất JSON để sao lưu. Chạy node scripts/standalone.mjs để tạo lại sau khi sửa giao diện.
+
+GitHub Pages: chạy `node scripts/github-pages.mjs`, xuất giao diện vào `docs/`. Pages phục vụ từ main /docs; API tiếp tục chạy trên Worker Sites, CORS chỉ cho phép keniz1991.github.io. Không ghi dữ liệu hoặc khóa gia đình vào repo. Đường dẫn có fragment gia đình để khởi tạo lần đầu; sau đó URL gốc dùng được trên trình duyệt đã lưu quyền liên kết.

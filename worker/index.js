@@ -94,7 +94,7 @@ function sharedCollection(request,env){
  let diff=0;for(let i=0;i<key.length;i++)diff|=key.charCodeAt(i)^expected.charCodeAt(i);
  return diff===0?env.FAMILY_COLLECTION_ID:null;
 }
-export default {
+const app = {
  async fetch(request,env) {
   const u=new URL(request.url);
   if(u.pathname==='/')return new Response(page,{headers:{'content-type':'text/html;charset=UTF-8','cache-control':'no-store','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow, noarchive'}});
@@ -139,5 +139,24 @@ export default {
    }
    return json({error:'Không tìm thấy chức năng.'},404);
   }catch(e){return json({error:'Không thực hiện được yêu cầu. '+(e.message||'Hãy thử lại.')},400);}
+ }
+};
+
+// GitHub Pages serves only the UI. The existing Worker still owns the shared
+// data; browser cross-origin calls must carry a valid family link key.
+const pagesOrigin='https://keniz1991.github.io';
+const corsHeaders={'access-control-allow-origin':pagesOrigin,'access-control-allow-methods':'GET, PUT, POST, OPTIONS','access-control-allow-headers':'content-type, x-anchoi-key','access-control-max-age':'86400','vary':'Origin'};
+export default {
+ async fetch(request,env){
+  const path=new URL(request.url).pathname,origin=request.headers.get('origin');
+  const api=path.startsWith('/api/'),fromPages=api&&origin===pagesOrigin;
+  if(api&&request.method==='OPTIONS'){
+   if(!fromPages)return new Response(null,{status:403,headers:{'cache-control':'no-store'}});
+   return new Response(null,{status:204,headers:corsHeaders});
+  }
+  const response=await app.fetch(request,env);
+  if(!fromPages)return response;
+  const h=new Headers(response.headers);for(const [k,v] of Object.entries(corsHeaders))h.set(k,v);
+  return new Response(response.body,{status:response.status,statusText:response.statusText,headers:h});
  }
 };
