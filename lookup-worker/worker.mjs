@@ -1,3 +1,4 @@
+import {firecrawlEnabled,firecrawlSearch} from "./firecrawl.mjs";
 // Ăn Chơi: resolve user-supplied Maps links, then search Google via Serper.
 // No database writes; this is a separate Worker, not Kho Phim or the family API.
 const ORIGINS=new Set(['https://keniz1991.github.io','https://an-choi-linh.shadyskunk2.chatgpt.site']);
@@ -117,7 +118,7 @@ function mergeCandidates(rows){
  const result=[];
  for(const p of rows.filter(Boolean)){
   const old=result.find(x=>samePlace(x,p));
-  if(old){let filled=false;for(const k of ['address','country','city','type','category','notes','cid','placeId'])if(!old[k]&&p[k]){old[k]=p[k];filled=true}if(!hasPoint(old)&&hasPoint(p)){Object.assign(old,{lat:p.lat,lng:p.lng});filled=true}if(filled&&old.source!==p.source)old.source='Google Maps + Google Search'}
+  if(old){let filled=false;for(const k of ['address','country','city','type','category','notes','cid','placeId'])if(!old[k]&&p[k]){old[k]=p[k];filled=true}if(!hasPoint(old)&&hasPoint(p)){Object.assign(old,{lat:p.lat,lng:p.lng});filled=true}if(filled&&old.source!==p.source)old.source=[...new Set([old.source,p.source])].join(' + ')}
   else result.push(p);
  }
  return result;
@@ -135,7 +136,23 @@ async function serper(endpoint,payload,env,fetcher){
  if(!r.ok)throw Error('Dịch vụ tra Google chưa sẵn sàng.');
  return r.json();
 }
-export async function lookup(parsed,env,fetcher=fetch){
+// Search snippets are unverified: require exact title and explicit address, never infer a pin.
+export function firecrawlPlace(row,parsed){
+ const title=String(row.title||'').split(/\s*[|｜]\s*|\s+[–—-]\s+/)[0].trim();
+ if(!parsed.name||norm(title)!==norm(parsed.name))return null;
+ const source=httpURL(row.url);if(!source||!source.startsWith('https://'))return null;
+ const parsedSource=new URL(source);if(parsedSource.username||parsedSource.password||parsedSource.port)return null;
+ const snippet=tidy(row.description,1000);
+ const explicit=(pattern)=>tidy(snippet.match(pattern)?.[1],300);
+ const address=explicit(/(?:địa chỉ|address)\s*[:：]\s*([^;|\n]{5,250})(?=;|\||\n|$)/i);
+ if(!address)return null;
+ const hours=explicit(/(?:giờ mở cửa|opening hours)\s*[:：]\s*([^;|\n]{3,100})(?=;|\||\n|$)/i);
+ const price=explicit(/(?:giá tham khảo|price range)\s*[:：]\s*([^;|\n]{3,80})(?=;|\||\n|$)/i);
+ const p=candidate({title,address},'Firecrawl (tham khảo)');
+ p.notes=['Nguồn tham khảo: '+source,hours&&'Giờ mở cửa: '+hours,price&&'Giá tham khảo: '+price].filter(Boolean).join('\n');
+ return p;
+}
+export async function lookup(parsed,env,fetcher=fetch,deep=false){
  const base={hl:'vi'};if(parsed.query)base.q=parsed.query;else if(hasPoint(parsed)&&!parsed.placeId&&!parsed.cid)base.q=parsed.lat+','+parsed.lng;
  const maps=parsed.placeId?{hl:base.hl,placeId:parsed.placeId}:parsed.cid?{hl:base.hl,cid:parsed.cid}:{...base};
  if(maps.q&&hasPoint(parsed.bias))maps.ll='@'+parsed.bias.lat+','+parsed.bias.lng+',16z';
@@ -150,6 +167,15 @@ export async function lookup(parsed,env,fetcher=fetch){
    const list=[...(Array.isArray(data.places)?data.places:[]),...(data.knowledgeGraph?[data.knowledgeGraph]:[])];
    rows.push(...list.map(x=>candidate(x,'Google Search')).filter(Boolean));result=selectCandidates(rows,parsed)
   }catch{failed=true}
+ }
+ // Only explicit button lookups can spend extra Firecrawl credits.
+ const best=result.candidates[0];
+ const q=tidy(parsed.name,140);
+ const city=tidy(best?.city||parsed.query.split(',').slice(1).map(vnProvince).find(Boolean),50);
+ if(deep&&firecrawlEnabled(env)&&parsed.name&&norm(parsed.name).length>=3&&q&&!/https?:|@|\b(?:lat|lng)\b|\d+\.\d+\s*,\s*-?\d+\.\d+/i.test(q)&&(result.autoIndex<0||!best?.address||!best?.notes)){
+  const hits=await firecrawlSearch([q,city,'địa chỉ giờ mở cửa'].filter(Boolean).join(' '),'web',env,fetcher);
+  const extra=hits.map(x=>firecrawlPlace(x,parsed)).filter(Boolean);
+  if(extra.length){result=selectCandidates([...rows,...extra],parsed);result.autoIndex=-1}
  }
  return {...result,message:result.candidates.length?'':failed?'Không tra cứu được Google. Kiểm tra mạng hoặc hạn mức rồi thử lại.':'Không có kết quả trùng khớp; kiểm tra lại liên kết hoặc tìm trên Google.'};
 }
@@ -168,11 +194,12 @@ export default {async fetch(request,env,ctx){
   const raw=await request.text();if(raw.length>MAX_URL*2)return reply({error:'Liên kết quá dài.'},413,origin);
   const body=JSON.parse(raw),url=await resolveLink(body.url),parsed=parseLink(url.href);
   const cache=typeof caches!=='undefined'?caches.default:null;
-  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(url.href));
+  const deep=body.deep===true&&firecrawlEnabled(env);
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(url.href+(deep?'|deep-v1':'')));
   const cacheKey=new Request(new URL('/cache/maps-v2/'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join(''),request.url));
   if(cache){const cached=await cache.match(cacheKey).catch(()=>null);if(cached)return reply(await cached.json(),200,origin)}
   if(!(await env.LOOKUP_LIMITER.limit({key:'new-lookups'})).success)return reply({error:'Đã đạt giới hạn lượt tra cứu, vui lòng thử lại sau.'},429,origin);
-  const result=await lookup(parsed,env),data={...result,parsed};
+  const result=await lookup(parsed,env,fetch,deep),data={...result,parsed};
   if(cache&&result.candidates.length){const p=cache.put(cacheKey,new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=3600'}})).catch(()=>{});if(ctx?.waitUntil)ctx.waitUntil(p);else await p;}
   return reply(data,200,origin)
  }catch(e){return reply({error:'Không đọc được liên kết. Kiểm tra URL Google Maps và thử lại.'},400,origin)}

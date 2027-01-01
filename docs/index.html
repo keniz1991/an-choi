@@ -421,7 +421,7 @@ function installMapsLookup(f){
   try{
    if(sharedMode){
     // Dedicated lookup Worker, analogous to Kho Phim. The API key never enters the browser.
-    const response=await fetch(MAPS_LOOKUP_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:value}),signal});
+    const response=await fetch(MAPS_LOOKUP_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:value,deep:force===true}),signal});
     const data=await response.json();if(!response.ok)throw Error(data.error||'Không tra cứu được Google.');
     if(!active(id,value))return;
     const parsed=data.parsed||local;

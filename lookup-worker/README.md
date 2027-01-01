@@ -16,3 +16,10 @@ node lookup-worker/test.mjs
 node lookup-worker/test-ui.mjs
 ```
 Các test sử dụng kết quả API giả, không tạo lượt Serper, không chạm D1. test-ui mô phỏng DOM và sự kiện dán, không phải kiểm thử trên iPhone thật. Kiểm thêm cú pháp JS trong worker/page.html, docs/index.html, index.html. Bản standalone chỉ đọc thông tin trực tiếp trong URL, không gọi mạng tra cứu Google. Tất cả mã vẫn ở bản thử, chưa commit/deploy.
+
+## Firecrawl dự phòng — đề xuất 02/01/2027
+
+Mặc định TẮT; không gửi bất kỳ dữ liệu nào sang Firecrawl nếu thiếu công tắc, API key hoặc binding giới hạn. Chỉ khi bấm nút tra cứu Google Maps (không tự chạy khi dán link) và kết quả Serper còn thiếu hoặc mơ hồ, thử tối đa một truy vấn web Firecrawl v2. Chỉ gửi tên địa điểm công khai và tên tỉnh/thành nhận diện được; không gửi link Google Maps, tọa độ, dữ liệu danh sách hay ghi chú riêng. Kết quả có tên khớp và địa chỉ được nêu rõ mới trở thành ứng viên, phải chọn thủ công, không đoán tọa độ. Giờ mở cửa/giá có nguồn là gợi ý kiểm tra, không phải xác nhận.
+
+Kiểm thử: `node lookup-worker/test-firecrawl.mjs` (mock, không gọi API thật).
+Trước khi kích hoạt: xác minh tài khoản Firecrawl dùng API có hạn mức miễn phí, không tự nạp/vượt gói; đặt secret `FIRECRAWL_API_KEY` trong Cloudflare Worker **an-choi-lookup**, và chỉ sau khi duyệt đặt `FIRECRAWL_ENABLED=1`. Không sao chép token OAuth ChatGPT. Binding `FIRECRAWL_LIMITER` giới hạn 2 lần/phút tại từng vùng; đây không phải hạn mức toàn cầu. Firecrawl được giới hạn 2,8 giây, không retry và lỗi không làm mất kết quả Serper. Tắt bằng bỏ cờ hoặc khóa; không thu phí thêm, không triển khai khi chưa xác minh chi phí. Tài liệu API: https://docs.firecrawl.dev/api-reference/endpoint/search.
