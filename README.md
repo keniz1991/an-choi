@@ -13,3 +13,6 @@ Sổ tay địa điểm cá nhân của Nguyễn Tuấn Linh.
 Bản độc lập index.html có thể mở trực tiếp bằng trình duyệt. Bản này lưu trên thiết bị, cần xuất JSON để sao lưu. Chạy node scripts/standalone.mjs để tạo lại sau khi sửa giao diện.
 
 GitHub Pages: chạy `node scripts/github-pages.mjs`, xuất giao diện vào `docs/`. Pages phục vụ từ main /docs; API tiếp tục chạy trên Worker Sites, CORS chỉ cho phép keniz1991.github.io. Không ghi dữ liệu hoặc khóa gia đình vào repo. Đường dẫn có fragment gia đình để khởi tạo lần đầu; sau đó URL gốc dùng được trên trình duyệt đã lưu quyền liên kết.
+
+## Tra cứu địa điểm từ liên kết Google Maps
+Mã tra cứu riêng nằm ở `lookup-worker/` (xem README trong thư mục đó). Dán link chia sẻ vào biểu mẫu thêm/sửa địa điểm để tra Google Maps trước; nếu chưa đủ dữ liệu hoặc chưa rõ kết quả, thử Google Search. Không gửi dữ liệu gia đình hoặc ghi vào cơ sở dữ liệu trong khi tra cứu. Chỉ khi bấm Lưu, app mới dùng luồng đồng bộ hiện có.
