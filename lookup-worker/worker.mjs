@@ -94,8 +94,18 @@ const km=(a,b)=>{const r=Math.PI/180,v=Math.sin((a.lat-b.lat)*r/2)**2+Math.cos(a
 const exactName=(p,q)=>norm(p.name)&&norm(p.name)===norm(q.name);
 function exactID(p,q){return !!((q.placeId&&q.placeId===p.placeId)||(q.cid&&q.cid===p.cid))}
 function addressMatches(p,q){
- const context=q.query.split(',').slice(1).map(norm).filter(x=>x.length>=3);
- const a=norm(p.address);return context.length>0&&context.every(s=>(' '+a+' ').includes(' '+s+' '));
+ const context=q.query.split(',').slice(1).map(s=>s.trim()).filter(s=>norm(s).length>=3);
+ const a=' '+norm(p.address)+' ';
+ return context.length>0&&context.every(part=>{
+  const s=norm(part);
+  if(a.includes(' '+s+' '))return true;
+  // A share link may use English country names, unaccented names or older
+  // Vietnamese province names, while Maps returns the localized new address.
+  const country=countryNames.get(s);
+  if(country&&p.country&&norm(country)===norm(countryNames.get(norm(p.country))||p.country))return true;
+  const province=vnProvince(part);
+  return !!(province&&p.city&&norm(p.country)==='viet nam'&&vnProvince(p.city)===province);
+ });
 }
 function score(p,q){
  return (exactID(p,q)?100:0)+(exactName(p,q)?30:0)+(hasPoint(q)&&hasPoint(p)&&km(p,q)<0.25?25:0)+(addressMatches(p,q)?20:0);
@@ -159,7 +169,7 @@ export default {async fetch(request,env,ctx){
   const body=JSON.parse(raw),url=await resolveLink(body.url),parsed=parseLink(url.href);
   const cache=typeof caches!=='undefined'?caches.default:null;
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(url.href));
-  const cacheKey=new Request(new URL('/cache/maps-v1/'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join(''),request.url));
+  const cacheKey=new Request(new URL('/cache/maps-v2/'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join(''),request.url));
   if(cache){const cached=await cache.match(cacheKey).catch(()=>null);if(cached)return reply(await cached.json(),200,origin)}
   if(!(await env.LOOKUP_LIMITER.limit({key:'new-lookups'})).success)return reply({error:'Đã đạt giới hạn lượt tra cứu, vui lòng thử lại sau.'},429,origin);
   const result=await lookup(parsed,env),data={...result,parsed};

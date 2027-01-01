@@ -20,6 +20,17 @@ assert.equal(r.autoIndex,0);assert.equal(r.candidates[0].name,'Example Hotel');a
 const fallbackCalls=[];
 const fallback=await lookup(parseLink('https://maps.google.com/?q=Sample+Cafe,+H%C3%A0+N%E1%BB%99i'),{SERPER_API_KEY:'fixture'},async(url)=>{fallbackCalls.push(url);return new Response(JSON.stringify(url.endsWith('/maps')?{places:[]}:{knowledgeGraph:{title:'Sample Cafe',type:'Cafe',address:'Đường A, Hà Nội, Việt Nam'}}))});
 assert.equal(fallback.autoIndex,0);assert.equal(fallback.candidates[0].category,'Cà phê');assert.equal(fallback.candidates[0].source,'Google Search');assert.equal(fallback.candidates[0].lat,undefined);assert.equal(fallbackCalls.length,2);
+// Live-response regression: a share link says Vietnam, Maps returns Việt Nam.
+const localizedCalls=[];
+const localized=await lookup(parseLink('https://maps.google.com/?q=Example+Hotel,+Ninh+Binh,+Vietnam'),{SERPER_API_KEY:'fixture'},async(url)=>{
+ localizedCalls.push(url);
+ return new Response(JSON.stringify({places:[{title:'Example Hotel',cid:'123',address:'Xã A, Ninh Bình 400000, Việt Nam',latitude:20.62,longitude:105.82,type:'Hotel',website:'https://example.com',rating:4.9}]}));
+});
+assert.equal(localized.autoIndex,0);assert.equal(localized.candidates.length,1);assert.equal(localizedCalls.length,1);
+const oldProvince=selectCandidates([{name:'Example Hotel',address:'Xã A, Ninh Bình, Việt Nam',city:'Ninh Bình',country:'Việt Nam'},{name:'Example Hotel',address:'Hà Nội, Việt Nam',city:'Hà Nội',country:'Việt Nam'}],parseLink('https://maps.google.com/?q=Example+Hotel,+Ha+Nam,+Vietnam'));
+assert.equal(oldProvince.autoIndex,0);assert.equal(oldProvince.candidates[0].city,'Ninh Bình');
+const wrongProvince=selectCandidates([{name:'Example Hotel',address:'Hà Nội, Việt Nam',city:'Hà Nội',country:'Việt Nam'}],parseLink('https://maps.google.com/?q=Example+Hotel,+Ninh+Binh,+Vietnam'));
+assert.equal(wrongProvince.autoIndex,-1);
 const ambiguous=selectCandidates([{name:'Coffee',address:'A',lat:21,lng:105},{name:'Coffee',address:'B',lat:20,lng:106}],parseLink('https://maps.google.com/?q=Coffee'));assert.equal(ambiguous.autoIndex,-1);
 const pinOnly=await lookup(parseLink('https://maps.google.com/?q=21,105'),{SERPER_API_KEY:'fixture'},fixture);assert.equal(pinOnly.autoIndex,-1);
 const req=origin=>new Request('https://lookup.example/',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({url:input})});
