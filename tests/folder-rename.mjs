@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../worker/page.html',import.meta.url),'utf8');
 const extract=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
 const renameSource=extract('function renameFolderData(','function newFolder(){');
-const commitSource=extract('async function commit(places,folders,rebase=null){','async function refreshShared(){');
+const commitSource=extract('let saveTail=Promise.resolve(),saveQueueCount=0;','async function refreshShared(){');
 assert.ok(renameSource.includes('function renameFolder(oldName)'));
 const fixture=()=>({
  folders:['Ăn uống Hà Nội','Huế','Danh sách trống'],
@@ -41,7 +41,7 @@ latest.places[0].notes='Ghi chú từ thiết bị khác';
 latest.places.push({id:'new',name:'D',folders:['Ăn uống Hà Nội','Huế']});
 let calls=[],toasts=[];
 const conflict=Object.assign(Error('conflict'),{status:409});
-Object.assign(ctx,{state:current,saving:false,sync:()=>{},toast:x=>toasts.push(x),renderPreservingSearch:()=>{},applyData:x=>Object.assign(current,x),rebaseChanges:()=>{throw Error('generic rebase not allowed for rename')},api:async(path,options)=>{
+Object.assign(ctx,{state:current,saving:false,pendingAppWork:0,same:(a,b)=>JSON.stringify(a)===JSON.stringify(b),sync:()=>{},toast:x=>toasts.push(x),renderPreservingSearch:()=>{},applyData:x=>Object.assign(current,x),rebaseChanges:()=>{throw Error('generic rebase not allowed for rename')},api:async(path,options)=>{
  if(!options)return latest;
  const body=JSON.parse(options.body);calls.push(body);
  if(calls.length===1)throw conflict;
