@@ -111,6 +111,17 @@ body{background:linear-gradient(158deg,#FFF5F6 0%,#FFFBFA 36%,#F8FCF9 70%,#F7FAF
 @media(max-width:340px){.cards .compact-place .place-footer{flex-wrap:wrap}}
 .maps-results:not(:empty){display:grid;gap:8px;margin:8px 0 14px}.maps-candidate{text-align:left;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:12px;display:grid;gap:5px;width:100%}.maps-candidate strong{font-size:15px}.maps-candidate small{font-size:13px;color:var(--muted);line-height:1.4}.maps-candidate:hover{background:var(--blue2)}#parseLink:disabled{opacity:.65;cursor:wait}
 .folder-card{position:relative;padding:0;min-width:0}.folder-card .folder-open{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:8px;width:100%;min-width:0;padding:17px;text-align:left;border-radius:inherit}.folder-card .folder-open strong{max-width:100%;overflow-wrap:anywhere}.folder-rename{position:absolute;top:6px;right:6px;width:44px;height:44px;display:grid;place-items:center;padding:0;border-radius:10px;color:var(--blue);background:transparent}.folder-rename svg{display:block;width:18px;height:18px;pointer-events:none}.folder-rename:hover{background:#F7E2E4}.folder-rename:focus-visible{outline-offset:1px}@media(max-width:720px){.folder-card .folder-open{padding:14px}.folder-card{padding:0}}
+/* A short rename dialog must stay inside the part of the screen above the keyboard. */
+#modal.rename-modal{inset:auto;top:var(--rename-top,0px);left:var(--rename-left,0px);width:var(--rename-width,100%);height:var(--rename-height,100%);height:var(--rename-height,100dvh);align-items:center;justify-content:center;padding:16px}
+#modal.rename-modal .sheet{width:min(420px,100%);max-height:100%;padding:18px;border-radius:20px;overflow:auto;overscroll-behavior:contain}
+#modal.rename-modal .sheet-top{margin-bottom:12px;gap:10px}
+#modal.rename-modal .sheet-top h2{font-size:22px}
+#modal.rename-modal .field{margin-bottom:10px}
+#modal.rename-modal .actions{position:static;margin-top:12px;padding:10px 0 0}
+@media(max-width:720px){
+ #modal.rename-modal{align-items:flex-start;padding:12px 14px;padding-top:clamp(12px,calc((var(--rename-height,100dvh) - 230px)/2),36px)}
+ #modal.rename-modal .sheet{padding:16px;border-radius:18px}
+}
 </style></head><body>
 <div class="app"><aside class="side"><div class="wordmark"><div class="logo"><img src="./icons/map-pin-v7-192.png" alt="" width="45" height="45"></div>Ăn Chơi</div><p class="side-note">Sổ tay gia đình</p><nav class="nav" id="desktopNav"></nav><div class="side-bottom"><button class="primary" id="addSide">＋ Thêm địa điểm</button><div class="sync"><span id="syncDot" class="dot bad"></span><span id="syncText">Đang kết nối...</span></div></div></aside><main class="main"><div class="mobile-brand"><div class="wordmark"><div class="logo"><img src="./icons/map-pin-v7-192.png" alt="" width="45" height="45"></div>Ăn Chơi</div><button class="icon-btn" id="mobileSettings" aria-label="Dữ liệu">⚙</button></div><div id="connection" class="statusline"></div><div id="content"></div></main><nav class="mobile-nav" id="mobileNav"></nav></div>
 <div class="modal" id="modal"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div><div class="toast" id="toast" role="status"></div>
@@ -262,8 +273,33 @@ function updateList(){if(state.tab==='map'){let f=document.activeElement?.id,sel
 function switchTab(t){state.tab=t;if(t==='home'){state.folder='';state.category='Tất cả';state.query='';state.status='all';state.countryFilter='';state.cityFilter='';state.sort='recent'}render();window.scrollTo(0,0)}
 function locate(toMap=false){if(!navigator.geolocation){toast('Trình duyệt không hỗ trợ định vị.');return}pendingAppWork++;toast('Đang xác định vị trí…');try{navigator.geolocation.getCurrentPosition(p=>{try{state.pos={lat:p.coords.latitude,lng:p.coords.longitude};state.sort='distance';state.tab=toMap?'map':'near';if(toMap){state.mapMode='pins';state.selected=null}render();toast('Đã xác định vị trí GPS.')}finally{pendingAppWork--}},e=>{pendingAppWork--;toast('Không lấy được vị trí. Hãy cấp quyền vị trí cho trình duyệt.')},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})}catch(e){pendingAppWork--;toast('Không lấy được vị trí GPS.')}}
 function initMap(){if(!window.L){$('#leaflet').innerHTML='<div class="mapmissing">Không tải được thư viện bản đồ, hãy dùng Google Maps hoặc thử lại.</div>';return}const points=current().filter(hasCoord),bounds=[];mapInstance=L.map('leaflet',{zoomControl:true}).setView(state.pos?[state.pos.lat,state.pos.lng]:[16.1,107.9],6);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(mapInstance);for(let p of points){const marker=L.marker([p.lat,p.lng],{icon:L.divIcon({className:'',html:'<div class="pin"><b>'+icon(p)+'</b></div>',iconSize:[30,30],iconAnchor:[15,30]})}).addTo(mapInstance);marker.bindPopup('<b>'+E(p.name)+'</b><br>'+E(locationText(p))+'<br><a href="'+E(dir(p))+'" target="_blank" rel="noopener noreferrer">Chỉ đường Google Maps</a>');bounds.push([p.lat,p.lng])}if(state.pos){L.circleMarker([state.pos.lat,state.pos.lng],{radius:9,color:'#fff',weight:3,fillColor:'#287cff',fillOpacity:1}).addTo(mapInstance).bindPopup('Vị trí của tôi');bounds.push([state.pos.lat,state.pos.lng])}if(bounds.length===1)mapInstance.setView(bounds[0],14);else if(bounds.length)mapInstance.fitBounds(bounds,{padding:[35,35],maxZoom:14});setTimeout(()=>mapInstance?.invalidateSize(),100)}
-function openSheet(html){$('#sheet').innerHTML=html;$('#modal').classList.add('show');document.body.style.overflow='hidden'}
-function closeSheet(){$('#modal').classList.remove('show');document.body.style.overflow=''}
+function positionRenameModal(){
+ const modal=$('#modal'),viewport=window.visualViewport;
+ if(!modal.classList.contains('rename-modal')||!modal.classList.contains('show')||!viewport||viewport.height<=0||viewport.width<=0)return;
+ modal.style.setProperty('--rename-top',Math.max(0,Math.round(viewport.offsetTop))+'px');
+ modal.style.setProperty('--rename-left',Math.max(0,Math.round(viewport.offsetLeft))+'px');
+ modal.style.setProperty('--rename-width',Math.floor(viewport.width)+'px');
+ modal.style.setProperty('--rename-height',Math.floor(viewport.height)+'px');
+}
+function clearRenameViewport(modal){
+ for(const key of ['top','left','width','height'])modal.style.removeProperty('--rename-'+key);
+}
+function setupRenameViewport(){
+ if(window.visualViewport){window.visualViewport.addEventListener('resize',positionRenameModal);window.visualViewport.addEventListener('scroll',positionRenameModal)}
+ window.addEventListener('resize',positionRenameModal);
+}
+function openSheet(html,kind=''){
+ const modal=$('#modal'),sheet=$('#sheet');clearRenameViewport(modal);
+ modal.classList.toggle('rename-modal',kind==='rename');
+ sheet.innerHTML=html;sheet.scrollTop=0;
+ modal.classList.add('show');document.body.style.overflow='hidden';
+ if(kind==='rename')positionRenameModal();
+}
+function closeSheet(){
+ const modal=$('#modal');
+ if(modal.classList.contains('rename-modal')&&modal.contains(document.activeElement))document.activeElement.blur();
+ modal.classList.remove('show','rename-modal');clearRenameViewport(modal);document.body.style.overflow='';
+}
 function topSheet(title){return '<div class="sheet-top"><h2>'+E(title)+'</h2><button class="icon-btn" data-close aria-label="Đóng">×</button></div>'}
 function coordFromURL(u){try{u=decodeURIComponent(u)}catch{};let m=u.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)||u.match(/!2d(-?\d+(?:\.\d+)?)!3d(-?\d+(?:\.\d+)?)/);if(m){return u.includes('!3d'+m[1]+'!4d')?[+m[1],+m[2]]:[+m[2],+m[1]]}m=u.match(/[?&](?:q|query|ll)=(-?\d+(?:\.\d+)?)[, ]+(-?\d+(?:\.\d+)?)/)||u.match(/\/(?:place|search)\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);return m?[+m[1],+m[2]]:null}
 function infer(s){s=norm(s);if(/cafe|ca phe|coffee|tea|tra sua|bistro/.test(s))return 'Cà phê';if(/resort|hotel|khach san|homestay|luu tru/.test(s))return 'Lưu trú';if(/giai tri|vui choi|cinema|rap phim|bowling|game|the thao|cong vien nuoc/.test(s))return 'Vui chơi';if(/an uong|restaurant|nha hang|quan an|pho|bun|bar|mi |kem|ramen|food|pizza|steak|banh|am thuc|hai san/.test(s))return 'Ăn uống';if(/shop|mua sam|trung tam thuong mai|market|sieu thi/.test(s))return 'Mua sắm';if(/du lich|di tich|tham quan|bai bien|museum|bao tang|tourist|thang canh|chua|den |cong vien/.test(s))return 'Du lịch';return 'Khác'}
@@ -401,12 +437,12 @@ function renameFolderData(data,oldName,newName){
 }
 function renameFolder(oldName){
  if(!state.folders.includes(oldName)){toast('Danh sách không còn tồn tại. Hãy tải lại.');return}
- openSheet(topSheet('Đổi tên danh sách')+'<form id="renameFolderForm"><label class="field">Tên danh sách<input name="name" required maxlength="160" value="'+E(oldName)+'" autocomplete="off"></label><p class="hint">Các địa điểm trong danh sách sẽ được giữ nguyên.</p><div class="actions"><button type="button" class="secondary" data-close>Hủy</button><button class="primary" type="submit">Lưu tên mới</button></div></form>');
- const f=$('#renameFolderForm'),input=f.elements.name,submit=f.querySelector('button[type="submit"]');
+ openSheet(topSheet('Đổi tên danh sách')+'<form id="renameFolderForm"><label class="field">Tên danh sách<input type="text" name="folderTitle" required maxlength="160" value="'+E(oldName)+'" autocomplete="off" autocapitalize="words" enterkeyhint="done" spellcheck="false"></label><p class="hint">Các địa điểm trong danh sách sẽ được giữ nguyên.</p><div class="actions"><button type="button" class="secondary" data-close>Hủy</button><button class="primary" type="submit">Lưu tên mới</button></div></form>','rename');
+ const f=$('#renameFolderForm'),input=f.elements.folderTitle,submit=f.querySelector('button[type="submit"]');
  f.onsubmit=async e=>{
   e.preventDefault();if(submit.disabled)return;
   const name=input.value.trim();
-  let desired;try{desired=renameFolderData(state,oldName,name)}catch(err){toast(err.message);input.focus();return}
+  let desired;try{desired=renameFolderData(state,oldName,name)}catch(err){toast(err.message);input.focus({preventScroll:true});positionRenameModal();return}
   if(name===oldName){closeSheet();return}
   submit.disabled=true;
   try{
@@ -417,7 +453,7 @@ function renameFolder(oldName){
    }
   }finally{submit.disabled=false}
  };
- input.focus();input.select();
+ input.focus({preventScroll:true});try{input.setSelectionRange(0,input.value.length)}catch{}positionRenameModal();
 }
 function newFolder(){openSheet(topSheet('Tạo thư mục')+'<form id="folderForm"><label class="field">Tên thư mục<input required name="name" placeholder="Ví dụ: Ăn uống Hà Nội"></label><div class="actions"><button type="button" data-close class="secondary">Hủy</button><button class="primary">Tạo thư mục</button></div></form>');$('#folderForm').onsubmit=async e=>{e.preventDefault();let name=e.target.elements.name.value.trim();if(name&&await commit(state.places,[...new Set([...state.folders,name])])){closeSheet();toast('Đã tạo thư mục')}}}
 function splitCSV(t){let rows=[],row=[],field='',q=false;t=t.replace(/^\uFEFF/,'');for(let i=0;i<t.length;i++){let c=t[i];if(c==='"'){if(q&&t[i+1]==='"'){field+='"';i++}else q=!q}else if(c===','&&!q){row.push(field);field=''}else if((c==='\n'||c==='\r')&&!q){if(c==='\r'&&t[i+1]==='\n')i++;row.push(field);if(row.some(Boolean))rows.push(row);row=[];field=''}else field+=c}row.push(field);if(row.some(Boolean))rows.push(row);return rows}
@@ -428,5 +464,5 @@ async function handleFiles(files){if(!files.length)return;pendingAppWork++;try{l
 document.addEventListener('click',async e=>{let b=e.target.closest('button,[data-view]');if(!b)return;let d=b.dataset;if(b.id==='copyFamilyBtn'){if(sharedMode)await copyFamilyLink();return}if(b.id==='retryFamilyBtn'){state.connectionError='';render();await load();return}if(sharedMode&&!state.loaded)return;if('tab'in d){switchTab(d.tab);return}if('add'in d||b.id==='addSide'){editPlace();return}if('close'in d){closeSheet();return}if('cat'in d){state.category=d.cat;render();return}if('locate'in d){locate();return}if('maplocate'in d){locate(true);return}if('newfolder'in d){newFolder();return}if('renameFolder'in d){renameFolder(d.renameFolder);return}if('folder'in d){state.tab='home';state.folder=d.folder;state.query='';state.category='Tất cả';state.status='all';state.countryFilter='';state.cityFilter='';state.sort='recent';render();return}if('mapmode'in d){state.mapMode=d.mapmode;render();return}if('view'in d){if(state.tab==='map'){state.selected=d.view;let p=state.places.find(x=>x.id===d.view);if(state.mapMode==='pins'&&hasCoord(p)&&mapInstance){mapInstance.setView([p.lat,p.lng],15);mapInstance.eachLayer(m=>{if(m.getLatLng&&m.getLatLng().lat===p.lat&&m.getLatLng().lng===p.lng&&m.getPopup?.())m.openPopup()});document.querySelectorAll('.map-panel .place').forEach(el=>el.classList.toggle('active',el.querySelector('[data-view]').dataset.view===p.id))}else{state.mapMode='google';render()}}else detail(d.view);return}if('liststatus'in d){state.status=state.status===d.liststatus?'all':d.liststatus;render();return}if('togglePlace'in d){togglePlace(d.togglePlace,d.toggleKind);return}if('edit'in d){editPlace(d.edit);return}if('showmap'in d){closeSheet();state.tab='map';state.mapMode='google';state.selected=d.showmap;state.query='';state.folder='';state.category='Tất cả';state.status='all';state.countryFilter='';state.cityFilter='';state.sort='recent';render();return}if('delete'in d){if(confirm('Xóa địa điểm này khỏi Ăn Chơi?'))if(await commit(state.places.filter(p=>p.id!==d.delete),state.folders)){closeSheet();toast('Đã xóa địa điểm.')}return}if(b.id==='mobileSettings'){switchTab('settings');return}if(b.id==='importBtn'){$('#importFile').click();return}if(b.id==='exportBtn'){let blob=new Blob([JSON.stringify({places:state.places,folders:state.folders},null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='An_Choi_sao_luu_'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return}if(b.id==='reloadBtn'){await load();if(state.loaded&&!state.connectionError)toast('Đã tải lại dữ liệu');return}});
 document.addEventListener('input',e=>{if(e.target.id==='search'){state.query=e.target.value;updateList()}});
 document.addEventListener('change',e=>{let t=e.target;if(t.id==='folderFilter'){state.folder=t.value;updateList()}if(t.id==='countryFilter'){state.countryFilter=t.value;state.cityFilter='';render()}if(t.id==='cityFilter'){state.cityFilter=t.value;updateList()}if(t.id==='sort'){state.sort=t.value;if(t.value==='distance'&&!state.pos)locate(state.tab==='map');updateList()}if(t.id==='radius'){state.radius=+t.value;updateList()}if(t.id==='importFile'){handleFiles([...t.files]);t.value=''}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet();if((e.key==='Enter'||e.key===' ')&&e.target.dataset.view){e.preventDefault();e.target.click()}});$('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))closeSheet()});startAppUpdates();render();load();startSharedRefresh();
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet();if((e.key==='Enter'||e.key===' ')&&e.target.dataset.view){e.preventDefault();e.target.click()}});$('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))closeSheet()});setupRenameViewport();startAppUpdates();render();load();startSharedRefresh();
 </script></body></html>
