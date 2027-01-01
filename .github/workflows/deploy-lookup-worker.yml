@@ -1,0 +1,27 @@
+name: Deploy An Choi lookup Worker
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: an-choi-lookup-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout approved code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test lookup backend
+        run: node lookup-worker/test.mjs
+      - name: Deploy only an-choi-lookup
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.AN_CHOI_CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.AN_CHOI_CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: lookup-worker
+          command: deploy
